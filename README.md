@@ -43,6 +43,12 @@ $env:CODEX_LIVE_TEST='1'; node --test test/transport.test.js
 node test/live.cjs
 ```
 
+交互联调：在 PowerShell 7 运行下面的命令（使用与上面相同的两个目录）。默认由 DSH 打开浏览器；加 `-NoOpen` 仅输出本机入口。不要分享带登录凭证的启动链接。用 Ctrl+C 停止，再执行同一命令以复用 `X:\lab\codex-web-manual` 下的独立配置。新建会话时另选测试仓库，不要把配置目录作为工作目录。
+
+```powershell
+pwsh -NoProfile -File ./test/manual-web.ps1 -Build 'X:\build\node_modules\@deepseek-ai\dsh' -Lab 'X:\lab'
+```
+
 Web 测试通过独立 profile 三次启动同一个打过补丁的构建，验证加载、不加载、重新加载时的认证入口、页面清单及实际下发的脚本。测试探针通过原生控制器创建 Codex 和普通会话，再用同一会话 ID 验证第三次启动时的预设投影和 Agent 恢复。它不发送模型请求，不执行浏览器交互，也不测试运行时热禁用。
 
 真实测试保留随机临时仓库供重启检查；按输出执行 `--inspect` 只读取恢复状态。确认上一轮结果并检查测试目录后，改用 `--resume` 明确发送行评、验证测试输出并在临时仓库本地提交。不要对不受信任的路径运行。它验证后端，不代替 Desktop 端到端验收。完整验收还需要隔离构建中的真实新建、批准一次已审阅的无害命令、页面刷新、重启、行评、测试、提交、授权测试远端上的实际 PR 及禁用检查。
