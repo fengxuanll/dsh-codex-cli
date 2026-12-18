@@ -3,7 +3,7 @@
 // Run against a patched, standalone DSH build with the package installed.
 const assert = require('node:assert/strict')
 const { spawn } = require('node:child_process')
-const { mkdtempSync, readFileSync } = require('node:fs')
+const { mkdtempSync, readFileSync, mkdirSync, copyFileSync, writeFileSync } = require('node:fs')
 const path = require('node:path')
 const { tmpdir } = require('node:os')
 
@@ -14,9 +14,16 @@ const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', DSH_HOME: home, DSH_INS
 delete env.DSH_SESSION_ID
 delete env.DSH_WEB_URL
 
-async function check(enabled) {
+const probe = path.join(home, 'node_modules/codex-session-probe')
+mkdirSync(probe, { recursive: true })
+copyFileSync(path.join(__dirname, 'session-probe.cjs'), path.join(probe, 'index.js'))
+const patch = path.join(home, 'probe.yml')
+writeFileSync(patch, '- insert:\n    - id: codex-session-probe\n      name: codex-session-probe\n      config: {}\n')
+
+async function check(phase) {
+  const enabled = phase !== 'absent'
   const args = [path.join(root, 'lib/bin.js'), 'web']
-  if (enabled) args.push('--patch', path.resolve(__dirname, '../cordis.patch.yml'))
+  if (enabled) args.push('--patch', path.resolve(__dirname, '../cordis.patch.yml'), '--patch', patch)
   args.push('--no-open', '--host', '127.0.0.1', '--port', '0')
   const child = spawn(env.DSH_NODE_EXECUTABLE || process.execPath, args, { env, windowsHide: true })
   const done = new Promise(resolve => child.once('close', resolve))
@@ -27,8 +34,9 @@ async function check(enabled) {
   try {
     for await (const data of child.stdout) {
       output += data
-      const url = output.match(/http:\/\/127\.0\.0\.1:\d+\/\?token=\S+/)?.[0]
+      const url = output.match(/http:\/\/127\.0\.0\.1:\d+\/\?token=\S+(?=\s)/)?.[0]
       if (!url) continue
+      if (enabled) assert(output.includes(`PROBE ${phase}`), `Session not ${phase}`)
       assert(!/did not activate|missing compatible/.test(output), 'DSH startup warning')
       const login = await fetch(url, { redirect: 'manual' })
       assert.equal(login.status, 303)
@@ -48,7 +56,7 @@ async function check(enabled) {
         const script = await get(entry[1])
         assert(script.replaceAll('\r\n', '\n').includes(readFileSync(path.resolve(__dirname, '../client.js'), 'utf8').replaceAll('\r\n', '\n').trim()), 'Wrong client bundle')
       }
-      console.log('PASS Web boot: Codex CLI', enabled ? 'loaded' : 'absent')
+      console.log('PASS Web boot: Codex CLI', phase)
       return
     }
     throw Error('No DSH Web launch URL')
@@ -60,6 +68,6 @@ async function check(enabled) {
 }
 
 async function main() {
-  for (const enabled of [true, false, true]) await check(enabled)
+  for (const phase of ['created', 'absent', 'restored']) await check(phase)
 }
 main().catch(error => { console.error(error.message); process.exitCode = 1 })
