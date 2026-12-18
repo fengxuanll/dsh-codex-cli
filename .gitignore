@@ -1,0 +1,4 @@
+.protocol/
+*.tgz
+node_modules/
+.local/

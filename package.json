@@ -1,0 +1,23 @@
+{
+  "name": "@local/dsh-codex-cli",
+  "version": "0.1.0",
+  "description": "Run Codex CLI in dedicated DeepSeek Harness sessions.",
+  "type": "commonjs",
+  "engines": { "dsh": "0.3.0-rc.4" },
+  "exports": {
+    ".": "./index.mjs",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": ["index.mjs", "*.js", "core/patch.cjs", "cordis.patch.yml", "locale", "icon.svg"],
+  "scripts": { "test": "node --test test/*.test.js" },
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-ui-conversation", "@deepseek-ai/dsh-api-remotes"]
+    }
+  }
+}

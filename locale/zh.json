@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Codex CLI",
+    "description": "在独立的 Codex 会话中使用本机 Codex CLI。需要配套的 DSH 路由补丁。"
+  }
+}
