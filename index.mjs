@@ -26,14 +26,20 @@ export async function apply(ctx, config = {}) {
   const backend = createBackend(ctx, config)
   ctx.effect(() => () => backend.dispose())
   ctx.on('agent/disposed', ({ agent }) => backend.remove(agent))
+  const modelVisibility = register(ctx, backend, config.cli, backend.dir)
   const bridge = {
     // Cordis traces this.ctx to the caller; the Gateway supplies invocation.
     [Symbol.for('cordis.tracker')]: { property: 'ctx', associate: service },
     ctx,
     async rpc(sessionId, action, args) {
       if (!localOwner(ctx, this.ctx.invocation?.peer)) throw Error('Local owner UI required')
-      if (typeof sessionId !== 'string' || !sessionId || typeof action !== 'string' || !action ||
+      if (typeof sessionId !== 'string' || typeof action !== 'string' || !action ||
           !args || typeof args !== 'object' || Array.isArray(args)) throw Error('Invalid Codex request')
+      if (sessionId === '') {
+        if (action === 'listModelVisibility') return modelVisibility.list()
+        if (action === 'saveModelVisibility') return modelVisibility.save(args.changes, this.ctx.invocation.peer.signal)
+        throw Error('Invalid Codex request')
+      }
       let agent = ctx.agents.get(sessionId)
       if (!agent) {
         const observation = await ctx.sessionQuery.observeSession(sessionId)
@@ -58,5 +64,4 @@ export async function apply(ctx, config = {}) {
       parameters: ['sessionId', 'action', 'args'].map(name => ({ name, wire: name, source: 'json', codec })), result: codec,
     }],
   })
-  register(ctx, backend, config.cli, backend.dir)
 }

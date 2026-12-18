@@ -2,7 +2,7 @@
 
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { isCodex, rpc, diffRows, insertComment } = require('../client')
+const { isCodex, rpc, diffRows, insertComment, modelLoadError } = require('../client')
 
 test('only a codex-cli session mounts the panel', () => {
   const sessions = { byId: {
@@ -19,6 +19,13 @@ test('RPC is scoped by session and unwraps remote errors', async () => {
   assert.deepEqual(await rpc(remote, 's', 'state'), ['s', 'state', {}])
   remote.codexBackend.rpc = () => ({ ok: false, error: { message: 'expired' } })
   await assert.rejects(rpc(remote, 's', 'answer', { id: 'stale' }), /expired/)
+})
+
+test('model settings distinguishes old Host, local access and missing CLI without exposing raw errors', () => {
+  assert.equal(modelLoadError(Error('Invalid Codex request')), 'modelHostOutdated')
+  assert.equal(modelLoadError(Error('Local owner UI required')), 'modelOwnerRequired')
+  assert.equal(modelLoadError(Error('找不到 Codex CLI，请安装 @openai/codex')), 'modelCliMissing')
+  assert.equal(modelLoadError(Error('unexpected detailed error')), 'loadModelsFailed')
 })
 
 test('line comments track source/destination, multiple hunks, quoted paths and header-like content', () => {

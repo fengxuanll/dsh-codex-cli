@@ -39,8 +39,12 @@ function createBackend(ctx, config = {}) {
   mkdirSync(dir, { recursive: true })
   const db = new DatabaseSync(join(dir, profile + '.sqlite'))
   db.exec('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, thread TEXT UNIQUE, data TEXT NOT NULL)')
+  db.exec('CREATE TABLE IF NOT EXISTS preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
   const read = db.prepare('SELECT data FROM sessions WHERE id=?')
   const write = db.prepare('INSERT INTO sessions VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET thread=excluded.thread,data=excluded.data')
+  const readHidden = db.prepare("SELECT value FROM preferences WHERE key='hidden-models'")
+  const writeHidden = db.prepare("INSERT INTO preferences VALUES ('hidden-models',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+  const hiddenModels = () => new Set(JSON.parse(readHidden.get()?.value ?? '[]'))
   const sessions = new Map()
   const quotaLifetime = new AbortController()
   let quotaRead, quotaExpires = 0
@@ -447,7 +451,8 @@ function createBackend(ctx, config = {}) {
     sessions.delete(agent.id)
     return disconnect(s)
   }
-  return { action, remove, dir,
+  return { action, remove, dir, hiddenModels,
+    setHiddenModels(hidden) { writeHidden.run(JSON.stringify([...hidden])) },
     async run(agent, messages, signal, selection) {
       const s = get(agent)
       if (s.connecting) await s.connecting

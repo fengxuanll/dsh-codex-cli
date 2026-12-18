@@ -4,6 +4,7 @@
   const id = '@local/dsh-codex-cli'
   const slot = 'conversation.input.dock'
   const quotaSlot = 'conversation.input.right'
+  const modelsSlot = 'settings.models.footer'
   const isCodex = (sessions, sessionId) => sessions.byId[sessionId]?.projectionValues?.modelSelection?.next?.provider === 'codex-cli'
 
   function patchPath(name) {
@@ -51,8 +52,16 @@
     return result.value
   }
 
+  function modelLoadError(error) {
+    const message = error?.message
+    if (message === 'Invalid Codex request') return 'modelHostOutdated'
+    if (message === 'Local owner UI required') return 'modelOwnerRequired'
+    if (message?.startsWith('找不到 Codex CLI')) return 'modelCliMissing'
+    return 'loadModelsFailed'
+  }
+
   if (typeof window === 'undefined') {
-    module.exports = { diffRows, insertComment, isCodex, rpc }
+    module.exports = { diffRows, insertComment, isCodex, rpc, modelLoadError }
     return
   }
 
@@ -66,6 +75,21 @@
       limit: ['额度', 'Limit'], remaining: ['剩余', 'Remaining'], resets: ['重置', 'Resets'],
       loading: ['正在读取额度…', 'Checking quota…'], unavailable: ['暂时无法获取额度', 'Quota unavailable'],
       stale: ['暂时无法刷新，显示上次读取的额度。', 'Could not refresh. Showing the last known quota.'],
+      manageModels: ['Codex CLI 模型', 'Codex CLI models'],
+      visibilityHint: ['自定义模型选择器里的 Codex CLI 模型。', 'Customize which Codex CLI models appear in the picker.'],
+      visibilityWarning: ['隐藏模型不会改动已有会话。', 'Hiding models does not change existing sessions.'],
+      noneVisible: ['保存后，选择器将不再提供任何 Codex CLI 模型。你可以在这里恢复显示。', 'Saving will remove all Codex CLI models from the picker. You can restore them here.'],
+      showInPicker: ['在模型选择器中显示', 'Show in model picker'],
+      modelCount: ['已显示 {shown} / {total}', '{shown} of {total} shown'],
+      draftModelCount: ['将显示 {shown} / {total}', '{shown} of {total} to show'],
+      manage: ['管理显示', 'Manage visibility'], close: ['收起', 'Collapse'],
+      loadingModels: ['正在读取模型…', 'Loading models…'], retry: ['重试', 'Retry'],
+      showAll: ['全部显示', 'Show all'], save: ['保存更改', 'Save changes'], saving: ['正在保存…', 'Saving…'], saved: ['已保存', 'Saved'],
+      loadModelsFailed: ['无法读取 Codex CLI 模型。', 'Could not load Codex CLI models.'],
+      modelHostOutdated: ['页面已更新，但 Codex CLI 插件后端尚未加载新版。请重启 DeepSeek Harness 后重试。', 'This page is up to date, but the Codex CLI plugin backend has not loaded the update. Restart DeepSeek Harness and retry.'],
+      modelOwnerRequired: ['请在本机 DeepSeek Harness 客户端中管理模型显示。', 'Manage model visibility from the local DeepSeek Harness app.'],
+      modelCliMissing: ['找不到 Codex CLI。请确认已安装，或在插件配置中指定 codex.exe 的绝对路径。', 'Codex CLI was not found. Check that it is installed, or set the absolute path to codex.exe in the plugin configuration.'],
+      saveModelsFailed: ['无法保存。请重试，或取消后重新打开以刷新模型列表。', 'Could not save. Try again, or cancel and reopen to reload the models.'],
     }
     const css = `
       .cc-question{box-sizing:border-box;margin:0 auto;width:calc(100% - 32px);max-width:800px;max-height:38dvh;overflow:auto;padding:8px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}
@@ -82,12 +106,120 @@
       .cc-quota-row + .cc-quota-row{border-top:1px solid var(--dsw-alias-border-l1)}
       .cc-quota-reset{color:var(--dsw-alias-label-secondary)}
     `
+    const modelsCss = `
+      .cc-models{--cc-stroke:var(--dsw-alias-settings-card-stroke);--cc-muted:var(--dsw-alias-label-secondary);margin-block:12px;border:1px solid var(--cc-stroke);border-radius:14px;background:var(--dsw-alias-settings-card-fill);color:var(--dsw-alias-label-primary);line-height:1.5}
+      .cc-models h3,.cc-models p{margin:0}.cc-models h3{font-size:15px;font-weight:650;line-height:1.35}
+      .cc-models .cc-model-header,.cc-models .cc-model-bar,.cc-models .cc-model-footer{display:flex;justify-content:space-between;align-items:center;gap:8px 16px;flex-wrap:wrap}
+      .cc-models .cc-model-header{padding:16px}.cc-models .cc-model-title{display:flex;align-items:center;gap:12px;min-width:0}
+      .cc-models .cc-model-mark{display:grid;place-items:center;width:36px;height:36px;flex:none;border:1px solid var(--dsw-alias-border-l3);border-radius:9px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-brand-primary)}
+      .cc-models .cc-model-subtitle,.cc-models .cc-model-note{font-size:12px;color:var(--cc-muted)}
+      .cc-models .cc-model-subtitle{margin-top:3px}
+      .cc-models .cc-model-details{border-top:1px solid var(--cc-stroke);padding:12px 16px 14px}
+      .cc-models .cc-model-bar{padding-bottom:8px;font-size:13px}
+      .cc-models .cc-model-count{padding:2px 8px;border:1px solid var(--dsw-alias-border-l3);border-radius:999px;color:var(--cc-muted);font-size:12px;font-variant-numeric:tabular-nums}
+      .cc-models .cc-model-list{margin:0;padding:0;min-width:0;border:1px solid var(--cc-stroke);border-radius:9px;background:var(--dsw-alias-bg-layer-1)}
+      .cc-models .cc-model-row{box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;min-height:42px;padding:7px 12px;font-size:13px;cursor:pointer;overflow-wrap:anywhere}
+      .cc-models .cc-model-row + .cc-model-row{border-top:1px solid var(--cc-stroke)}
+      .cc-models .cc-model-row:first-child{border-radius:8px 8px 0 0}.cc-models .cc-model-row:last-child{border-radius:0 0 8px 8px}.cc-models .cc-model-row:only-child{border-radius:8px}
+      .cc-models .cc-model-row:hover,.cc-models .cc-model-row:focus-within{background:var(--dsw-alias-interactive-bg-hover)}
+      .cc-models .cc-model-row strong{font-weight:550}.cc-models .cc-model-row small{display:block;color:var(--cc-muted);font-size:11px}
+      .cc-models input{margin:0;width:16px;height:16px;accent-color:var(--dsw-alias-brand-primary);cursor:inherit}
+      .cc-models button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:32px;padding:4px 10px;border:1px solid var(--dsw-alias-border-l3);border-radius:7px;background:transparent;color:inherit;font:inherit;font-size:12px;font-weight:550}
+      .cc-models button:not(:disabled){cursor:pointer}.cc-models button:disabled{opacity:.5}
+      .cc-models button:not(:disabled):hover{background:var(--dsw-alias-interactive-bg-hover)}
+      .cc-models .cc-model-quiet{border-color:transparent;color:var(--cc-muted)}
+      .cc-models .cc-model-save{border-color:transparent;background:var(--dsw-alias-button-primary-fill);color:var(--dsw-alias-label-primary-foreground)}
+      .cc-models .cc-model-save:not(:disabled):hover{background:var(--dsw-alias-button-primary-hover)}
+      .cc-models button:focus-visible,.cc-models input:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
+      .cc-models .cc-model-note{margin-top:9px}.cc-models .cc-model-warn{color:var(--dsw-alias-state-warn-label)}
+      .cc-models .cc-model-footer{margin-top:12px}.cc-models .cc-model-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-inline-start:auto}
+      .cc-models .cc-model-status:not(:empty){margin-block:4px 8px;color:var(--cc-muted);font-size:12px}
+      .cc-models .cc-model-error{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;padding:8px 10px;border-inline-start:2px solid var(--dsw-alias-state-error-primary);background:var(--dsw-alias-bg-layer-1);font-size:13px}
+    `
     const button = (label, onClick, props) => h('button', { type: 'button', onClick, ...props }, label)
     const field = (name, label, props) => h('input', { name, placeholder: label, 'aria-label': label, required: true, ...props })
     const submit = (label, disabled) => h('button', { type: 'submit', disabled }, label)
     const form = (fn, ...children) => h('form', { className: 'cc-stack', onSubmit(event) {
       event.preventDefault(); event.stopPropagation(); fn(new FormData(event.currentTarget))
     } }, ...children)
+
+    const modelGlyph = (path, size) => h('svg', { width: size, height: size, viewBox: '0 0 24 24',
+      'aria-hidden': true, fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round',
+    }, h('path', { d: path }))
+
+    function ModelVisibility({ remote, t }) {
+      const detailsId = useId()
+      const trigger = useRef(null)
+      const [open, setOpen] = useState(false)
+      const [state, setState] = useState('idle')
+      const [models, setModels] = useState(null)
+      const [draft, setDraft] = useState(new Map())
+      const [error, setError] = useState('')
+      const busy = state === 'loading' || state === 'saving'
+      const shown = models?.filter(model => draft.get(model.id) ?? model.visible).length
+      const changes = models?.flatMap(({ id, visible }) => !draft.has(id) || draft.get(id) === visible
+        ? [] : [{ id, visible: draft.get(id) }]) ?? []
+
+      async function load() {
+        setState('loading'); setError('')
+        try { setModels(await rpc(remote, '', 'listModelVisibility')); setDraft(new Map()) }
+        catch (error) { setError(modelLoadError(error)) }
+        finally { setState('idle') }
+      }
+      function close() {
+        setOpen(false); setDraft(new Map()); setError(''); setState('idle')
+        trigger.current?.focus()
+      }
+      async function save() {
+        if (busy || !changes.length) return
+        setState('saving'); setError('')
+        try {
+          setModels(await rpc(remote, '', 'saveModelVisibility', { changes }))
+          setDraft(new Map()); setState('saved')
+        } catch { setError('saveModelsFailed'); setState('idle') }
+      }
+
+      const count = models && t(changes.length ? 'draftModelCount' : 'modelCount', { shown, total: models.length })
+      const rows = models?.map(model => h('label', { key: model.id, className: 'cc-model-row' },
+        h('span', null, h('strong', null, model.name), model.name !== model.id && h('small', null, model.id)),
+        h('input', { type: 'checkbox', checked: draft.get(model.id) ?? model.visible,
+          onChange(event) {
+            const checked = event.currentTarget.checked
+            setState('idle'); setDraft(previous => new Map(previous).set(model.id, checked))
+          },
+        })))
+
+      return h('section', { className: 'cc-models', 'aria-label': t('manageModels') }, h('style', null, modelsCss),
+        h('div', { className: 'cc-model-header' },
+          h('div', { className: 'cc-model-title' },
+            h('span', { className: 'cc-model-mark' }, modelGlyph('M5 7l5 5-5 5M13 17h6', 19)),
+            h('div', null, h('h3', null, t('manageModels')), h('p', { className: 'cc-model-subtitle' }, !open && count ? count : t('visibilityHint')))),
+          h('button', { type: 'button', ref: trigger, disabled: busy, 'aria-expanded': open, 'aria-controls': detailsId,
+            onClick() {
+              if (open) close()
+              else { setOpen(true); setModels(null); void load() }
+            },
+          }, t(open ? 'close' : 'manage'), modelGlyph(open ? 'm6 15 6-6 6 6' : 'm6 9 6 6 6-6', 12))),
+        h('div', { className: 'cc-model-details', id: detailsId, hidden: !open }, open && [
+          h('div', { key: 'status', role: 'status', className: 'cc-model-status' },
+            state === 'loading' ? t('loadingModels') : state === 'saving' ? t('saving') : state === 'saved' ? t('saved') : null),
+          error && h('div', { key: 'error', className: 'cc-model-error' }, h('p', { role: 'alert' }, t(error)),
+            !models && button(t('retry'), load, { disabled: busy })),
+          models && h('div', { key: 'models' },
+            h('div', { className: 'cc-model-bar' }, h('strong', { id: `${detailsId}-label` }, t('showInPicker')),
+              h('span', { className: 'cc-model-count' }, count)),
+            h('fieldset', { className: 'cc-model-list', disabled: busy, 'aria-labelledby': `${detailsId}-label` }, rows),
+            shown === 0 && changes.length > 0 && h('p', { className: 'cc-model-note cc-model-warn' }, t('noneVisible')),
+            h('p', { className: 'cc-model-note' }, t('visibilityWarning')),
+            h('div', { className: 'cc-model-footer' },
+              button(t('showAll'), () => { setState('idle'); setDraft(new Map(models.map(({ id }) => [id, true]))) }, {
+                className: 'cc-model-quiet', disabled: busy || shown === models.length,
+              }),
+              h('div', { className: 'cc-model-actions' },
+                button(t('cancel'), close, { className: 'cc-model-quiet', disabled: busy }),
+                button(t('save'), save, { className: 'cc-model-save', disabled: busy || !changes.length })))),
+        ]))
+    }
 
     function Request({ req, t, run, busy }) {
       const [choices, choose] = useState({})
@@ -228,6 +360,11 @@
           ctx.effect(() => ctx.locale.register('codexCli', lang, Object.fromEntries(Object.entries(copy).map(([k, v]) => [k, v[i]]))))
         }
         const dock = ctx.inject(['remote.codexBackend'], scope => {
+          scope.slots.inject(modelsSlot, () => scope.slots.register({
+            name: modelsSlot, id: 'codex-cli-model-visibility', locale: 'codexCli',
+          }, function ModelsSettings({ t }) {
+            return h(ModelVisibility, { remote: scope.remote, t })
+          }))
           scope.slots.inject(slot, () => scope.slots.register({ name: slot, id: 'codex-cli', order: 15, locale: 'codexCli' }, function Dock({ sessionId, useSessions, t }) {
             const enabled = useSessions(sessions => isCodex(sessions, sessionId))
             return enabled ? h(Panel, { key: sessionId, sessionId, remote: scope.remote, t }) : null

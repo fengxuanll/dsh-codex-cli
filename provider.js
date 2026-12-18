@@ -35,6 +35,9 @@ function register(ctx, backend, cli, cwd) {
     }
     return catalog
   }
+  function visibility(catalog, hidden) {
+    return [...catalog.values()].map(({ id, name }) => ({ id, name, visible: !hidden.has(id) }))
+  }
   // Keep only admitted user input, never replay derived history, title calls or retries.
   const steps = new WeakMap()
   ctx.on('agent/pre-step', async (payload, next) => {
@@ -66,7 +69,11 @@ function register(ctx, backend, cli, cwd) {
     providerRetryPolicy: () => undefined,
     imageRequestPricing: () => undefined,
     imageRequestTarget: (_, __, image) => ({ width: image.width, height: image.height, maxImageBytes: image.bytes, imageTargetBytes: image.bytes }),
-    async listModels() { return [...(await models()).values()] },
+    async listModels() {
+      const catalog = await models()
+      const hidden = backend.hiddenModels()
+      return [...catalog.values()].filter(model => !hidden.has(model.id))
+    },
     async resolveModel(_, id) {
       const model = (await models()).get(id)
       if (!model) throw Error('请重新选择 Codex CLI 当前支持的模型')
@@ -77,5 +84,29 @@ function register(ctx, backend, cli, cwd) {
       return { model, stream: options => stream(options, model) }
     },
   })
+  return {
+    async list() { return visibility(await models(), backend.hiddenModels()) },
+    async save(changes, signal) {
+      const catalog = await models()
+      if (!Array.isArray(changes) || changes.length > catalog.size || changes.some(change =>
+        !change || typeof change.id !== 'string' || !catalog.has(change.id) || typeof change.visible !== 'boolean') ||
+        new Set(changes.map(change => change.id)).size !== changes.length) throw Error('Invalid or outdated Codex model visibility changes')
+      signal.throwIfAborted()
+      lifetime.signal.throwIfAborted()
+      const hidden = backend.hiddenModels()
+      let changed = false
+      for (const { id, visible } of changes) {
+        if (visible === !hidden.has(id)) continue
+        changed = true
+        if (visible) hidden.delete(id)
+        else hidden.add(id)
+      }
+      if (changed) {
+        backend.setHiddenModels(hidden)
+        ctx.emit('llm/models-updated', provider)
+      }
+      return visibility(catalog, hidden)
+    },
+  }
 }
 module.exports = { register }
