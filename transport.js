@@ -64,7 +64,7 @@ async function checkWindowsSandbox(call, cwd) {
   }
 }
 
-async function connect({ cwd, cli, signal, onEvent = () => {}, onRequest, onClose = () => {} }) {
+async function connect({ cwd, cli, signal, onEvent = () => {}, onRequest, onClose = () => {} }, quotaOnly = false) {
   signal?.throwIfAborted()
   cli = findCli(cli)
   const overrides = [
@@ -72,6 +72,7 @@ async function connect({ cwd, cli, signal, onEvent = () => {}, onRequest, onClos
     'sandbox_workspace_write.writable_roots=[]', 'sandbox_workspace_write.network_access=false',
     'sandbox_workspace_write.exclude_tmpdir_env_var=true', 'sandbox_workspace_write.exclude_slash_tmp=true',
     'model_reasoning_effort="medium"', 'web_search="disabled"', 'features.apps=false', 'features.plugins=false', 'features.hooks=false', 'notify=[]',
+    'features.default_mode_request_user_input=true',
   ]
   const env = { ...process.env }
   if (windows) {
@@ -167,6 +168,11 @@ async function connect({ cwd, cli, signal, onEvent = () => {}, onRequest, onClos
     send({ method: 'initialized' })
     const version = hello.userAgent?.match(/^[^/]+\/([^ ]+)/)?.[1]
     if (!version) throw Error('无法识别 Codex app-server 版本，请更新 CLI')
+    if (quotaOnly) {
+      const result = await call('account/rateLimits/read', {})
+      await close()
+      return result
+    }
     const { account, requiresOpenaiAuth } = await call('account/read', { refreshToken: false })
     if (!account && requiresOpenaiAuth !== false) throw Error('Codex CLI 未登录，请先在终端运行 codex login')
     const { config } = await call('config/read', { cwd })
@@ -187,4 +193,4 @@ async function connect({ cwd, cli, signal, onEvent = () => {}, onRequest, onClos
   }
 }
 
-module.exports = { connect, verify }
+module.exports = { connect: options => connect(options), readRateLimits: options => connect(options, true), verify }

@@ -36,7 +36,10 @@ test('JSONL rejects stale approvals and cancels pending RPC on shutdown', async 
     else if (results[msg.method]) emit({ id: msg.id, result: results[msg.method] })
   })
   child.stdin.on('finish', () => child.emit('close', 0))
-  t.mock.method(require('node:child_process'), 'spawn', () => child)
+  t.mock.method(require('node:child_process'), 'spawn', (_cli, args) => {
+    assert.ok(args.includes('features.default_mode_request_user_input=true'))
+    return child
+  })
   delete require.cache[require.resolve('../transport')]
   t.after(() => { delete require.cache[require.resolve('../transport')] })
   t.mock.timers.enable({ apis: ['setTimeout'] })

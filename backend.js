@@ -11,6 +11,8 @@ const text = value => ({ type: 'text', text: value, text_elements: [] })
 const question = 'item/tool/requestUserInput'
 const approvals = ['item/commandExecution/requestApproval', 'item/fileChange/requestApproval']
 const terminal = ['completed', 'interrupted', 'failed']
+// DSH displays the recommendation marker separately and may omit it from submitted answers.
+const recommendationSuffix = /\s*(?:\((?:recommended|推荐)\)|（(?:recommended|推荐)）)\s*$/i
 const clean = value => String(value).replace(/(Bearer\s+|(?:api[_-]?key|token|password)\s*[:=]\s*|sk-)[^\s,;]+/gi, '$1***').replace(/:\/\/[^/\s]*@/g, '://***@').slice(0, 1000)
 
 function inputs(ctx, messages) {
@@ -40,7 +42,30 @@ function createBackend(ctx, config = {}) {
   const read = db.prepare('SELECT data FROM sessions WHERE id=?')
   const write = db.prepare('INSERT INTO sessions VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET thread=excluded.thread,data=excluded.data')
   const sessions = new Map()
+  const quotaLifetime = new AbortController()
+  let quotaRead, quotaExpires = 0
   let disposed = false
+
+  async function readLimits() {
+    // A quota timeout must not close a session's active Codex transport.
+    const { ordinaryUsageAllowed, rateLimits } = await transport.readRateLimits({ cwd: dir, cli: config.cli, signal: quotaLifetime.signal })
+    const windows = [rateLimits?.primary, rateLimits?.secondary].filter(Boolean).map(({ usedPercent, windowDurationMins, resetsAt }) => ({ usedPercent, windowDurationMins, resetsAt }))
+    return { allowed: ordinaryUsageAllowed ?? null, windows }
+  }
+
+  function limits() {
+    if (!quotaRead || Date.now() >= quotaExpires) {
+      quotaExpires = Infinity
+      quotaRead = readLimits().then(value => {
+        quotaExpires = Date.now() + 60000
+        return value
+      }, error => {
+        quotaRead = null
+        throw error
+      })
+    }
+    return quotaRead
+  }
 
   function get(agent) {
     if (disposed || ctx.workingDirectory.host(agent.session)) throw Error('仅支持本机活动会话')
@@ -53,7 +78,7 @@ function createBackend(ctx, config = {}) {
     const row = read.get(agent.id)
     const data = row ? JSON.parse(row.data) : { cwd, checkpoints: {} }
     if (relative(data.cwd, cwd)) throw Error('会话已绑定到其他目录')
-    const s = { id: agent.id, data, turns: [], requests: new Map(), revision: randomUUID(), status: data.pending ? 'unknown' : 'idle' }
+    const s = { id: agent.id, agent, data, turns: [], requests: new Map(), revision: randomUUID(), status: data.pending ? 'unknown' : 'idle' }
     sessions.set(agent.id, s)
     return s
   }
@@ -70,10 +95,15 @@ function createBackend(ctx, config = {}) {
     const { cwd, threadId, model, effort, checkpoints } = s.data
     return { cwd, threadId, model, effort, busy: !!s.busy, revision: s.revision, info: s.rpc?.info, error: s.error,
       status: s.status, usage: s.usage, turns: s.turns.map(t => ({ ...t, hasDiff: !!checkpoints[t.id]?.after })),
-      requests: Array.from(s.requests, ([id, { method, params }]) => ({ id, method, params })) }
+      requests: Array.from(s.requests)
+        .filter(([, r]) => r.method === question && !r.controller)
+        .map(([id, { params }]) => ({ id, method: question, params })) }
   }
   function deny(s) {
-    for (const r of s.requests.values()) r.respond(r.method === question ? { answers: {} } : { decision: 'decline' })
+    for (const r of s.requests.values()) {
+      r.controller?.abort()
+      r.respond(r.method === question ? { answers: {} } : { decision: 'decline' })
+    }
     s.requests.clear()
     changed(s)
   }
@@ -83,7 +113,7 @@ function createBackend(ctx, config = {}) {
     s.rpc = null
     s.controller?.abort()
     s.ready = false
-    s.requests.clear()
+    deny(s)
     if (s.data.pending) s.status = 'unknown'
     s.wait?.reject(Error('连接中断；执行结果未知，请同步历史，不要重复发送'))
     changed(s)
@@ -94,26 +124,89 @@ function createBackend(ctx, config = {}) {
         !(approvals.includes(method) || method === question)) {
       return respond(method === question ? { answers: {} } : approvals.includes(method) ? { decision: 'decline' } : null)
     }
-    s.requests.set(randomUUID(), { method, params, respond, requestId })
+    const id = randomUUID()
+    const entry = { method, params, respond, requestId }
+    s.requests.set(id, entry)
     changed(s)
+    if (method !== question) return approve(s, id, entry)
+    if (ctx.connection?.allowsRemoteAuthorities === false && params.questions.length && !params.questions.some(q => q.isSecret)) {
+      return askNative(s, id, entry)
+    }
+  }
+  async function askNative(s, id, entry) {
+    const controller = entry.controller = new AbortController()
+    const questions = entry.params.questions
+    let answers = {}
+    try {
+      const result = await ctx.userQuestions.ask({
+        agent: s.agent,
+        signal: controller.signal,
+        questions: questions.map(({ id, header, question, options }) => ({ id, header, question, options })),
+      })
+      const entries = []
+      for (const q of questions) {
+        const answer = result.answers.find(a => a.id === q.id)
+        const options = q.options ?? []
+        const selected = answer?.selected?.[0]
+        const option = options.find(o => o.label === selected) ??
+          options.find(o => o.label.replace(recommendationSuffix, '') === selected)
+        const value = option?.label ?? ((!options.length || q.isOther) ? answer?.custom : undefined)
+        if (typeof value === 'string' && value.trim()) entries.push([q.id, { answers: [value] }])
+      }
+      answers = Object.fromEntries(entries)
+    } catch (error) {
+      if (error?.code === 'NO_PROVIDER' && s.requests.get(id) === entry) {
+        delete entry.controller
+        changed(s)
+        return
+      }
+    }
+    if (s.requests.get(id) !== entry || controller.signal.aborted) return
+    s.requests.delete(id)
+    changed(s)
+    entry.respond({ answers })
+  }
+  async function approve(s, id, entry) {
+    const { method, params, respond } = entry
+    const controller = entry.controller = new AbortController()
+    let outcome
+    try {
+      // DSH can route native approvals to any connected owner. Keep Codex grants local.
+      if (ctx.connection?.allowsRemoteAuthorities === false) {
+        const command = method === approvals[0]
+        const toolName = command ? 'Codex CLI · Command execution' : 'Codex CLI · File changes'
+        const { threadId, turnId, itemId, ...details } = params
+        const item = s.turns.at(-1)?.items.find(candidate => candidate.id === itemId)
+        const scope = JSON.stringify({
+          cwd: item?.cwd ?? s.data.cwd, command: item?.command, ...details, changes: item?.changes,
+        }, null, 2)
+        outcome = await ctx.approval.request({
+          agent: s.agent, toolName, signal: controller.signal,
+          displayReason: {
+            en: `Allowing once may let Codex operate outside the sandbox.\n${scope}`,
+            zh: `单次允许可能让 Codex 越过沙箱执行。\n${scope}`,
+          },
+        })
+      }
+    } catch {
+      outcome = 'unavailable'
+    }
+    if (s.requests.get(id) !== entry || controller.signal.aborted) return
+    s.requests.delete(id)
+    changed(s)
+    respond({ decision: outcome === 'allowed-once' ? 'accept' : outcome === 'cancelled' ? 'cancel' : 'decline' })
   }
   function answer(s, { id, decision, answers }) {
     const r = s.requests.get(id)
-    if (!r || s.stopping || r.params.turnId !== s.data.pending?.turnId) throw Error('请求已失效')
-    let result
-    if (r.method === question) {
-      result = { answers: {} }
-      if (answers && !['decline', 'cancel'].includes(decision)) {
-        result.answers = Object.fromEntries(r.params.questions.map(q => {
-          const values = answers[q.id]?.answers
-          if (!Array.isArray(values) || values.length !== 1 || typeof values[0] !== 'string' || !values[0].trim() ||
-              (q.options?.length && !q.isOther && !q.options.some(o => o.label === values[0]))) throw Error('回答格式错误')
-          return [q.id, { answers: values }]
-        }))
-      }
-    } else {
-      if (!['accept', 'decline', 'cancel'].includes(decision)) throw Error('审批选项无效')
-      result = { decision }
+    if (r?.method !== question || r.controller || s.stopping || r.params.turnId !== s.data.pending?.turnId) throw Error('请求已失效')
+    const result = { answers: {} }
+    if (answers && !['decline', 'cancel'].includes(decision)) {
+      result.answers = Object.fromEntries(r.params.questions.map(q => {
+        const values = answers[q.id]?.answers
+        if (!Array.isArray(values) || values.length !== 1 || typeof values[0] !== 'string' || !values[0].trim() ||
+            (q.options?.length && !q.isOther && !q.options.some(o => o.label === values[0]))) throw Error('回答格式错误')
+        return [q.id, { answers: values }]
+      }))
     }
     s.requests.delete(id)
     changed(s)
@@ -122,7 +215,11 @@ function createBackend(ctx, config = {}) {
   }
   function event(s, method, p) {
     if (method === 'approval/timeout' || method === 'serverRequest/resolved') {
-      for (const [id, r] of s.requests) if (r.requestId === p.requestId) s.requests.delete(id)
+      for (const [id, r] of s.requests) {
+        if (r.requestId !== p.requestId) continue
+        s.requests.delete(id)
+        r.controller?.abort()
+      }
       return changed(s)
     }
     if (!s.data.threadId || p.threadId !== s.data.threadId) return
@@ -277,6 +374,7 @@ function createBackend(ctx, config = {}) {
     const { cwd, threadId, checkpoints } = s.data
     if (name === 'state') return args.revision === s.revision ? null : view(s)
     if (name === 'answer') return answer(s, args)
+    if (name === 'limits') return limits()
     if (name === 'steer') {
       const expectedTurnId = s.data.pending?.turnId
       if (!s.wait || !expectedTurnId || s.stopping || typeof args.text !== 'string' || !args.text.trim()) throw Error('无法补充指令')
@@ -291,11 +389,6 @@ function createBackend(ctx, config = {}) {
         return view(s)
       }
       if (name === 'models') return (await open(s)).call('model/list', {})
-      if (name === 'limits') {
-        const { ordinaryUsageAllowed, rateLimits } = await (await open(s)).call('account/rateLimits/read', {})
-        const windows = [rateLimits?.primary, rateLimits?.secondary].filter(Boolean).map(({ usedPercent, windowDurationMins, resetsAt }) => ({ usedPercent, windowDurationMins, resetsAt }))
-        return { allowed: ordinaryUsageAllowed ?? null, windows }
-      }
       if (name === 'list') return (await open(s)).call('thread/list', { currentAccountOnly: true, cwd, limit: 50, cursor: args.cursor })
       if (s.data.pending || ['running', 'unknown'].includes(s.status)) throw Error('请先同步未决回合')
       if (name === 'import') {
@@ -366,6 +459,7 @@ function createBackend(ctx, config = {}) {
     async dispose() {
       if (disposed) return
       disposed = true
+      quotaLifetime.abort()
       const closing = Array.from(sessions.values(), remove)
       db.close()
       await Promise.allSettled(closing)

@@ -2,7 +2,7 @@ import { createBackend } from './backend.js'
 import { register } from './provider.js'
 
 export const name = 'codex-cli'
-export const inject = ['agents', 'llm', 'typert', 'connection', 'webServer', 'workingDirectory', 'attachments', 'sessionQuery', 'sessionController']
+export const inject = ['agents', 'llm', 'typert', 'connection', 'webServer', 'workingDirectory', 'attachments', 'sessionQuery', 'sessionController', 'approval', 'userQuestions']
 
 const service = 'codexBackend'
 const pkg = '@local/dsh-codex-cli'

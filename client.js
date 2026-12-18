@@ -3,6 +3,7 @@
 ;(() => {
   const id = '@local/dsh-codex-cli'
   const slot = 'conversation.input.dock'
+  const quotaSlot = 'conversation.input.right'
   const isCodex = (sessions, sessionId) => sessions.byId[sessionId]?.projectionValues?.modelSelection?.next?.provider === 'codex-cli'
 
   function patchPath(name) {
@@ -56,280 +57,155 @@
   }
 
   window.__ModuleLoader__.load({ id, factory(require) {
-    const { createElement: h, useState, useEffect, useRef, useMemo } = require('react')
+    const { createElement: h, useState, useEffect, useId, useRef } = require('react')
     const copy = {
-      idle: ['就绪', 'Ready'], connecting: ['连接中', 'Connecting'], running: ['执行中', 'Running'],
-      failed: ['失败', 'Failed'], interrupted: ['已中断', 'Interrupted'], completed: ['已完成', 'Completed'],
-      unknown: ['状态未知', 'Unknown status'], inProgress: ['进行中', 'In progress'], pending: ['待办', 'Pending'],
-      connect: ['检查连接', 'Check connection'], sync: ['重新同步', 'Resync'], settings: ['设置', 'Settings'],
-      activity: ['执行记录', 'Activity'], history: ['导入', 'Import'], review: ['审查', 'Review'],
-      approval: ['需要批准', 'Approval required'], accept: ['允许一次', 'Allow once'], decline: ['拒绝', 'Decline'],
       cancel: ['取消', 'Cancel'], answer: ['提交回答', 'Send answers'], other: ['其他回答', 'Other answer'],
-      steer: ['立即补充', 'Steer now'], steerHint: ['补充当前任务，不加入队列', 'Adjust this turn without queuing'],
-      model: ['模型', 'Model'], effort: ['推理强度', 'Reasoning effort'], save: ['保存', 'Save'],
-      models: ['读取可用模型', 'Load available models'], worktree: ['创建并使用工作树', 'Create and use worktree'],
-      branch: ['新分支名', 'New branch name'], more: ['加载更多', 'Load more'], noHistory: ['没有可导入的线程', 'No threads to import'],
-      checkout: ['工作树', 'Worktree'], bound: ['目录已绑定。要换工作树，请新建 Codex 会话。', 'Directory bound. Create another Codex session to switch worktrees.'],
-      shared: ['直接发送将使用当前目录，不隔离其他会话。', 'Sending now uses this directory without isolation.'],
-      empty: ['在下方输入消息开始任务', 'Send a message below to start'], user: ['你', 'You'],
-      plan: ['计划', 'Plan'], reasoning: ['推理摘要', 'Reasoning summary'], turn: ['轮次', 'Turn'],
-      import: ['导入线程', 'Import thread'], rollback: ['回退对话', 'Roll back conversation'],
-      rollbackHint: ['从这轮起移除 Codex 上下文，不修改文件或 DSH 聊天记录。', 'Remove this and later turns from Codex context only. Files and DSH chat stay unchanged.'],
-      diff: ['查看差异', 'View diff'], restore: ['还原文件', 'Restore files'], old: ['原文件', 'Original'],
-      commit: ['提交', 'Commit'], paths: ['每行一个仓库相对路径；留空仅提交暂存区', 'One repo-relative path per line. Leave empty for staged files only.'],
-      message: ['提交说明', 'Commit message'], pr: ['推送并创建 PR', 'Push and open PR'],
-      preview: ['预览', 'Preview'], confirm: ['确认', 'Confirm'], close: ['关闭', 'Close'],
-      comment: ['行评', 'Line comment'], insert: ['加入输入框', 'Insert into draft'],
-      locked: ['当前无法插入，请检查输入框后重试。', 'Cannot insert now. Check the composer and retry.'],
-      added: ['已加入输入框，请检查后发送。', 'Added to draft. Review before sending.'],
-      noDiff: ['没有文件差异', 'No file changes'], done: ['操作成功', 'Done'], details: ['详细信息', 'Details'],
-      thread: ['线程', 'Thread'], usage: ['用量', 'Usage'], follow: ['回到最新', 'Jump to latest'],
-      quota: ['查询额度', 'Check limits'], unavailable: ['当前无法使用普通额度', 'Included usage unavailable'],
-      available: ['普通额度可用', 'Included usage available'], unknownLimit: ['未提供额度许可状态', 'Usage permission unavailable'],
-      reset: ['预计重置', 'Estimated reset'], minutes: ['分钟', 'min'], used: ['已用', 'used'],
-      risk: ['单次批准可能允许操作越过沙箱，请核对命令、目录及权限。', 'Approving once may bypass the sandbox. Check the command, directory and permissions.'],
-      scope: ['仅列出当前账号和目录的线程。导入后本会话将绑定选中的线程。', 'Only threads for this account and directory are listed. Import binds the session to the selected thread.'],
-      default: ['默认', 'Default'], back: ['返回', 'Back'],
+      quota: ['Codex 剩余额度', 'Codex remaining quota'],
+      fiveHours: ['5 小时额度', '5-hour limit'], weekly: ['每周额度', 'Weekly limit'],
+      hours: ['小时额度', 'h limit'], minutes: ['分钟额度', 'min limit'],
+      limit: ['额度', 'Limit'], remaining: ['剩余', 'Remaining'], resets: ['重置', 'Resets'],
+      loading: ['正在读取额度…', 'Checking quota…'], unavailable: ['暂时无法获取额度', 'Quota unavailable'],
+      stale: ['暂时无法刷新，显示上次读取的额度。', 'Could not refresh. Showing the last known quota.'],
     }
     const css = `
-      .cc-dock{box-sizing:border-box;flex:none;margin:0 auto;width:calc(100% - 32px);max-width:800px;font:inherit;font-size:13px;line-height:1.55;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:12px;overflow:hidden;overflow-wrap:anywhere;white-space:normal}
-      .cc-dock *{box-sizing:border-box;min-width:0;max-width:100%}
-      .cc-dock .cc-row{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
-      .cc-dock header{padding:5px 10px}
-      .cc-dock button,.cc-dock :is(input,select,textarea){font:inherit;color:inherit;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);border-radius:6px;padding:4px 8px}
-      .cc-dock :is(input,textarea):not([type=radio]){flex:1 1 10em;width:100%}
-      .cc-dock button,.cc-dock summary{cursor:pointer;text-align:start;white-space:normal}
-      .cc-dock summary{padding:4px 0}
-      .cc-dock header button{background:none;border-color:transparent}
-      .cc-dock button:hover:not(:disabled),.cc-dock [aria-pressed=true]{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-brand-primary)}
-      .cc-dock :focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}
-      .cc-dock button:disabled{opacity:.55;cursor:default}
-      .cc-dock progress{display:block;width:100%;height:3px;accent-color:var(--dsw-alias-brand-primary)}
-      .cc-dock .cc-body{max-height:38dvh;overflow:auto;overscroll-behavior:contain;padding:8px 12px;border-top:1px solid var(--dsw-alias-border-l1)}
-      .cc-dock .cc-stack{display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
-      .cc-dock pre{font:13px/1.55 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0;user-select:text;max-height:none;overflow:visible}
-      .cc-dock .cc-text{white-space:pre-wrap;user-select:text}
-      .cc-dock small{font-size:12px;color:var(--dsw-alias-label-secondary)}
-      .cc-dock .cc-note{padding:4px 12px;max-height:12dvh;overflow:auto}
-      .cc-dock [role=alert],.cc-dock .cc-del{color:var(--dsw-alias-state-error-primary)}
-      .cc-dock .cc-add{color:var(--dsw-alias-state-success-primary)}
-      .cc-dock .cc-code{display:block;width:100%;font:12px/1.6 ui-monospace,Consolas,monospace;white-space:pre-wrap;border:none;background:none;padding:0 3px}
-      .cc-dock .cc-code b{display:inline-block;min-width:4em;font-weight:400;text-align:right;padding-right:1em;color:var(--dsw-alias-label-secondary)}
-      @media(pointer:coarse){.cc-dock :is(input,textarea,select){font-size:16px}.cc-dock button{min-height:36px}}
+      .cc-question{box-sizing:border-box;margin:0 auto;width:calc(100% - 32px);max-width:800px;max-height:38dvh;overflow:auto;padding:8px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}
+      .cc-question .cc-stack{display:grid;gap:8px}
+      .cc-question .cc-row{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
+      .cc-question button,.cc-question input:not([type=radio]){font:inherit;color:inherit;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);border-radius:6px;padding:4px 8px}
     `
-    const pretty = value => typeof value === 'string' ? value : JSON.stringify(value, null, 2)
+    const quotaCss = `
+      .cc-quota-button{white-space:nowrap;border:0;border-radius:6px;padding:4px 7px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;cursor:pointer}
+      .cc-quota-button:hover,.cc-quota-button:focus-visible{color:var(--dsw-alias-label-primary)}
+      .cc-quota-button:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
+      .cc-quota-popup{position:fixed;inset:auto;margin:0;max-width:calc(100vw - 16px);box-sizing:border-box;padding:0 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-overlay,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;font-variant-numeric:tabular-nums}
+      .cc-quota-row{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;padding:8px 0}
+      .cc-quota-row + .cc-quota-row{border-top:1px solid var(--dsw-alias-border-l1)}
+      .cc-quota-reset{color:var(--dsw-alias-label-secondary)}
+    `
     const button = (label, onClick, props) => h('button', { type: 'button', onClick, ...props }, label)
     const field = (name, label, props) => h('input', { name, placeholder: label, 'aria-label': label, required: true, ...props })
-    const submit = (label, disabled = false) => h('button', { type: 'submit', disabled }, label)
+    const submit = (label, disabled) => h('button', { type: 'submit', disabled }, label)
     const form = (fn, ...children) => h('form', { className: 'cc-stack', onSubmit(event) {
-      event.preventDefault(); event.stopPropagation(); fn(new FormData(event.currentTarget), event.currentTarget)
+      event.preventDefault(); event.stopPropagation(); fn(new FormData(event.currentTarget))
     } }, ...children)
-    const status = (t, key) => Object.hasOwn(copy, key) ? t(key) : key
 
-    function Item({ item, t }) {
-      const { type, text, command, aggregatedOutput, exitCode } = item
-      if (type === 'agentMessage' || type === 'plan' || type === 'userMessage') {
-        return h('div', { className: 'cc-text' }, h('strong', null, type === 'agentMessage' ? 'Codex' : t(type === 'plan' ? 'plan' : 'user')), '  ',
-          text ?? item.content?.map(c => c.text ?? c.path ?? c.type).join('\n'))
-      }
-      if (type === 'reasoning' && !item.summary?.length) return null
-      const title = command ?? item.tool ?? item.changes?.map(c => c.path).join(', ') ?? status(t, type)
-      const output = command ? [item.cwd, command, aggregatedOutput].join('\n') : type === 'reasoning' ? item.summary.join('\n') : pretty(item)
-      return h('details', null, h('summary', null, String(title).slice(0, 140), ' ',
-        h('small', null, status(t, item.status), exitCode != null && ` (${exitCode})`)), h('pre', null, output))
-    }
-
-    function Request({ req, turn, t, run, busy }) {
+    function Request({ req, t, run, busy }) {
       const [choices, choose] = useState({})
-      const { params, method, id } = req
+      const { params, id } = req
       const answer = (decision, answers) => run('answer', { id, decision, ...(answers && { answers }) })
       const cancel = button(t('cancel'), () => answer('cancel'), { disabled: busy })
-      if (method === 'item/tool/requestUserInput') {
-        const questions = params.questions
-        return form(data => answer('accept', Object.fromEntries(questions.map((q, i) =>
-          [q.id, { answers: [q.options?.[choices[i]]?.label ?? data.get(`other${i}`)] }]))),
-          questions.map((q, i) => h('div', { className: 'cc-stack', key: q.id },
-            h('strong', null, q.header, ' ', q.question),
-            q.options?.map((opt, j) => h('label', { key: j },
-              h('input', { type: 'radio', name: `option${i}`, required: true, onChange: () => choose({ ...choices, [i]: j }) }), ' ', opt.label, ' ', h('small', null, opt.description))),
-            !!q.options?.length && q.isOther && h('label', null, h('input', { type: 'radio', name: `option${i}`, onChange: () => choose({ ...choices, [i]: -1 }) }), ' ', t('other')),
-            (!q.options?.length || choices[i] === -1) && field(`other${i}`, t('other'), { type: q.isSecret ? 'password' : 'text', autoComplete: 'off' }))),
-          h('div', { className: 'cc-row' }, submit(t('answer'), busy), cancel))
-      }
-      const item = turn?.items.find(it => it.id === params.itemId)
-      return h('div', { className: 'cc-stack' }, h('strong', null, t('approval'), ' · ', method),
-        h('pre', null, pretty(params)), item?.changes && h('pre', null, pretty(item.changes)), h('strong', null, t('risk')),
-        h('div', { className: 'cc-row' }, button(t('decline'), () => answer('decline'), { disabled: busy }),
-          button(t('accept'), () => answer('accept'), { disabled: busy })))
+      const questions = params.questions
+      return form(data => answer('accept', Object.fromEntries(questions.map((q, i) =>
+        [q.id, { answers: [q.options?.[choices[i]]?.label ?? data.get(`other${i}`)] }]))),
+        questions.map((q, i) => h('div', { className: 'cc-stack', key: q.id },
+          h('strong', null, q.header, ' ', q.question),
+          q.options?.map((opt, j) => h('label', { key: j },
+            h('input', { type: 'radio', name: `option${i}`, required: true, onChange: () => choose({ ...choices, [i]: j }) }), ' ', opt.label, ' ', h('small', null, opt.description))),
+          !!q.options?.length && q.isOther && h('label', null, h('input', { type: 'radio', name: `option${i}`, onChange: () => choose({ ...choices, [i]: -1 }) }), ' ', t('other')),
+          (!q.options?.length || choices[i] === -1) && field(`other${i}`, t('other'), { type: q.isSecret ? 'password' : 'text', autoComplete: 'off' }))),
+        h('div', { className: 'cc-row' }, submit(t('answer'), busy), cancel))
     }
 
-    function Diff({ diff, inputActions, t, notify }) {
-      const rows = useMemo(() => diffRows(diff), [diff])
-      const [selected, select] = useState(null)
-      const [limit, setLimit] = useState(400)
-      if (!diff) return t('noDiff')
-      return h('div', null, rows.slice(0, limit).map((row, index) => {
-        const className = 'cc-code ' + (row.text.startsWith('+') ? 'cc-add' : row.removed ? 'cc-del' : '')
-        if (!row.file) return h('span', { key: index, className }, row.text)
-        const label = `${t('comment')} ${row.file}:${row.line}`
-        return h('div', { key: index }, button([h('b', { key: 'line' }, row.line), row.text], () => select(index),
-          { title: label, 'aria-label': `${label} ${row.text}`, className }),
-        index === selected && form(data => {
-          if (!insertComment(inputActions, row, data.get('comment'), t('old'))) return notify(t('locked'))
-          select(null); notify(t('added'))
-        }, field('comment', label, { autoFocus: true }), h('div', { className: 'cc-row' },
-          submit(t('insert')), button(t('cancel'), () => select(null)))))
-      }), rows.length > limit && button(t('more'), () => setLimit(limit + 400)))
-    }
-
-    function Settings({ s, t, run, locked }) {
-      const [limits, setLimits] = useState(null)
-      return h('div', { className: 'cc-stack' }, h('div', null, s.cwd),
-        s.threadId && h('small', null, `${t('thread')}: ${s.threadId}`),
-        s.info && h('div', null, [s.info.account, s.info.version, s.info.cli].filter(Boolean).join(' · ')),
-        h('div', { className: 'cc-row' }, button(t('connect'), () => run('connect'), { disabled: locked }),
-          button(t('sync'), () => run('sync'), { disabled: s.busy }),
-          button(t('quota'), () => { setLimits(null); run('limits', {}, setLimits) }, { disabled: s.busy })),
-        limits && h('div', { role: 'status' }, t(limits.allowed === null ? 'unknownLimit' : limits.allowed ? 'available' : 'unavailable'),
-          limits.windows.map((w, i) => h('div', { key: i }, `${w.windowDurationMins ?? '—'} ${t('minutes')} · ${t('used')} ${w.usedPercent}%`,
-            w.resetsAt && ` · ${t('reset')} ${new Date(w.resetsAt * 1000).toLocaleString()}`))),
-        s.threadId && h('small', null, t('bound')),
-        s.usage && h('details', null, h('summary', null, t('usage')), h('pre', null, pretty(s.usage))))
-    }
-
-    function Activity({ s, t, locked, inspect, confirm, live }) {
-      const [limit, setLimit] = useState(8)
-      const scroll = useRef(null)
-      const [follow, setFollow] = useState(true)
-      useEffect(() => {
-        if (follow && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight
-      }, [s.revision, follow])
-      const turns = live ? s.turns.slice(-1) : s.turns.slice(-limit)
-      return h('div', { className: 'cc-body cc-stack', ref: scroll, onScroll(e) {
-        const el = e.currentTarget
-        setFollow(el.scrollHeight - el.scrollTop - el.clientHeight < 12)
-      } }, !live && s.turns.length > limit && button(t('more'), () => setLimit(limit + 8)),
-      !turns.length && !live && t('empty'), turns.map((turn, i) => {
-        const numTurns = turns.length - i
-        return h('div', { className: 'cc-stack', key: turn.id },
-          !live && h('div', { className: 'cc-row' }, h('strong', null, `${t('turn')} ${s.turns.length - numTurns + 1}`),
-            h('small', null, status(t, turn.status)), turn.hasDiff && button(t('diff'), () => inspect(turn.id), { disabled: locked }),
-            button(t('rollback'), () => confirm('rollback', { numTurns, beforeTurnId: turn.id, expectedLastId: s.turns.at(-1).id }, `${t('rollbackHint')} (${numTurns})`), { disabled: locked })),
-          turn.items.filter(item => !live || item.type !== 'userMessage').map(item =>
-            turn.status === 'completed' && item.type === 'agentMessage'
-              ? h('details', { key: item.id }, h('summary', null, 'Codex'), h('div', { className: 'cc-text' }, item.text))
-              : h(Item, { key: item.id, item, t })),
-          turn.plan?.map((p, j) => h('div', { key: j }, h('small', null, status(t, p.status)), ' ', p.step)))
-      }), !follow && live && button(t('follow'), () => setFollow(true), { style: { position: 'sticky', bottom: 0 } }))
-    }
-
-    function Panel({ sessionId, remote, inputActions, t }) {
-      const [s, setState] = useState(null)
-      const [tab, setTab] = useState(null)
-      const [busy, setBusy] = useState(false)
+    function Panel({ sessionId, remote, t }) {
+      const [request, setRequest] = useState(null)
       const [error, setError] = useState('')
-      const [offline, setOffline] = useState('')
-      const [notice, notify] = useState('')
+      const [busy, setBusy] = useState(false)
       const [refresh, update] = useState(0)
-      const [pending, setPending] = useState(null)
-      const [threads, setThreads] = useState(null)
-      const [review, setReview] = useState(null)
-      const commitDraft = useRef({})
-      const auto = useRef(true)
       useEffect(() => {
-        let stopped = false, timer, revision, delay = 1200
+        let stopped = false, timer, revision
         async function poll() {
+          let delay = 1200
           try {
             const state = await rpc(remote, sessionId, 'state', revision ? { revision } : {})
             if (stopped) return
-            setOffline('')
             if (state) {
               revision = state.revision
-              delay = state.busy || state.status === 'running' ? 240 : 1200
-              setState(state)
-              if (auto.current) {
-                auto.current = false
-                if (state.threadId && !state.info && !state.busy && state.status !== 'running') run('connect')
-              }
+              setRequest(state.requests[0] ?? null)
             }
-          } catch (e) { if (!stopped) setOffline(e.message); delay = 4000 }
+          } catch { delay = 4000 }
           if (!stopped) timer = setTimeout(poll, delay)
         }
         poll()
         return () => { stopped = true; clearTimeout(timer) }
       }, [sessionId, refresh])
 
-      async function run(action, args = {}, onSuccess) {
+      async function run(action, args) {
         if (busy) return
-        setBusy(true); setError(''); notify('')
-        try {
-          const value = await rpc(remote, sessionId, action, args)
-          if (onSuccess) onSuccess(value)
-          else if (action !== 'answer') notify(typeof value === 'string' ? value : t('done'))
-        } catch (e) { setError(e.message) }
+        setBusy(true); setError('')
+        try { await rpc(remote, sessionId, action, args); setRequest(current => current?.id === args.id ? null : current) }
+        catch (e) { setError(e.message) }
         finally { setBusy(false); update(x => x + 1) }
       }
-      const running = s?.status === 'running'
-      const locked = busy || !!s?.busy || running || s?.status === 'unknown' || !!offline
-      const request = s?.requests[0]
-      const confirm = (action, args, preview) => setPending({ action, args, preview })
-      const preview = (action, args = {}) => run(action, args, result => confirm(action, args, result))
-      const inspect = turnId => run('diff', { turnId }, diff => { setReview({ turnId, diff }); setTab('review') })
-      const list = cursor => run('list', cursor ? { cursor } : {}, page => setThreads({ ...page, data: cursor ? [...threads.data, ...page.data] : page.data }))
-      function choose(next) {
-        setTab(tab === next ? null : next); setPending(null); setError(''); notify('')
-        if (next === 'history' && tab !== next) list()
-        if (next === 'review') setReview(null)
+
+      if (!request) return null
+      return h('section', { className: 'cc-question', 'aria-label': 'Codex CLI' }, h('style', null, css),
+        error && h('div', { role: 'alert' }, error), h(Request, { key: request.id, req: request, t, run, busy }))
+    }
+
+    function Quota({ sessionId, remote, t }) {
+      const [{ windows, status }, setQuota] = useState({ windows: [], status: 'loading' })
+      const popup = useRef(null)
+      const popupId = useId()
+      useEffect(() => {
+        let stopped = false, timer
+        async function poll() {
+          let delay = 60000
+          try {
+            const result = await rpc(remote, sessionId, 'limits')
+            const windows = result.windows.filter(window => Number.isFinite(window.usedPercent))
+              .sort((a, b) => (a.windowDurationMins || Infinity) - (b.windowDurationMins || Infinity))
+            if (!stopped) setQuota({ windows, status: windows.length ? 'ready' : 'unavailable' })
+          } catch {
+            if (!stopped) setQuota(previous => ({ ...previous, status: previous.windows.length ? 'stale' : 'unavailable' }))
+            delay = 15000
+          }
+          if (!stopped) timer = setTimeout(poll, delay)
+        }
+        poll()
+        return () => { stopped = true; clearTimeout(timer) }
+      }, [remote, sessionId])
+
+      const percent = ({ usedPercent }) => `${Math.round(Math.max(0, Math.min(100, 100 - usedPercent)))}%`
+      const short = windows.find(window => window.windowDurationMins === 300) ?? windows[0]
+      const minutes = short?.windowDurationMins
+      const period = minutes === 10080 ? '7d' : minutes > 0 && minutes % 60 === 0 ? `${minutes / 60}h` : minutes > 0 ? `${minutes}m` : ''
+      const label = mins => {
+        if (mins === 300) return t('fiveHours')
+        if (mins === 10080) return t('weekly')
+        if (mins > 0 && mins % 60 === 0) return `${mins / 60} ${t('hours')}`
+        return mins > 0 ? `${mins} ${t('minutes')}` : t('limit')
       }
-      function execute() {
-        const { action, args, preview } = pending
-        setPending(null)
-        run(action, ['rollback', 'import'].includes(action) ? args : { ...args, preview, confirm: true }, value => {
-          if (action === 'commit') commitDraft.current = {}
-          notify(typeof value === 'string' ? value : t('done'))
-          setReview(null); setTab(action === 'import' || action === 'rollback' ? 'activity' : null)
-        })
-      }
-      function content() {
-        if (request) return h(Request, { key: request.id, req: request, turn: s.turns.at(-1), t, run, busy })
-        if (pending) return h('div', { className: 'cc-stack' }, h('strong', null, t(pending.action)),
-          h('pre', null, pending.preview || t('noDiff')), h('div', { className: 'cc-row' },
-            button(t('cancel'), () => setPending(null)), button(`${t('confirm')} · ${t(pending.action)}`, execute, { disabled: locked || !pending.preview })))
-        if (tab === 'settings') return h(Settings, { s, t, run, locked })
-        if (tab === 'checkout' && !s.threadId) return form(data => run('worktree', { branch: data.get('branch') }, () => setTab(null)),
-          h('div', null, s.cwd), h('small', null, t('shared')),
-          h('div', { className: 'cc-row' }, field('branch', t('branch')), submit(t('worktree'), locked)))
-        if (tab === 'history') return h('div', { className: 'cc-stack' }, h('small', null, t('scope'), ' ', s.cwd),
-          threads?.data.length === 0 && t('noHistory'), threads?.data.map(thread => {
-            const title = `${thread.name || thread.preview || thread.id} · ${new Date(thread.updatedAt * 1000).toLocaleString()}`
-            return button(title, () => confirm('import', { threadId: thread.id }, [title, thread.cwd, thread.id].join('\n')), { key: thread.id, disabled: locked })
-          }), threads?.nextCursor && button(t('more'), () => list(threads.nextCursor), { disabled: locked }))
-        if (tab === 'review') {
-          if (review) return h('div', { className: 'cc-stack' }, h('div', { className: 'cc-row' }, button(t('back'), () => setReview(null)),
-            button(`${t('preview')} · ${t('restore')}`, () => preview('restore', { turnId: review.turnId }), { disabled: locked || !review.diff }), h('small', null, t('comment'), ' · ', t('insert'))),
-          h(Diff, { diff: review.diff, inputActions, t, notify }))
-          return h('div', { className: 'cc-stack' }, h('div', { className: 'cc-row' }, s.cwd),
-            h('div', { className: 'cc-row' }, s.turns.map((turn, i) => turn.hasDiff && button(`${t('turn')} ${i + 1} · ${t('diff')}`, () => inspect(turn.id), { key: turn.id, disabled: locked }))),
-            form(data => preview('commit', { message: data.get('message'), paths: data.get('paths').split(/\r?\n/).filter(Boolean) }),
-              field('message', t('message'), { defaultValue: commitDraft.current.message, onChange: e => { commitDraft.current.message = e.target.value } }),
-              h('textarea', { name: 'paths', defaultValue: commitDraft.current.paths, onChange: e => { commitDraft.current.paths = e.target.value }, 'aria-label': t('paths'), placeholder: t('paths'), rows: 2 }),
-              h('div', { className: 'cc-row' }, submit(`${t('preview')} · ${t('commit')}`, locked),
-                button(`${t('preview')} · ${t('pr')}`, () => preview('pr'), { disabled: locked }))))
+      function toggle(event) {
+        const panel = popup.current
+        if (panel.matches(':popover-open')) panel.hidePopover()
+        else {
+          panel.showPopover()
+          const anchor = event.currentTarget.getBoundingClientRect()
+          const root = panel.ownerDocument.documentElement
+          panel.style.left = `${Math.max(8, Math.min(anchor.left, root.clientWidth - panel.offsetWidth - 8))}px`
+          panel.style.bottom = `${root.clientHeight - anchor.top + 8}px`
+          panel.style.maxHeight = `${Math.max(0, anchor.top - 16)}px`
         }
       }
-      const issue = offline || error || s?.error
-      return h('section', { className: 'cc-dock', 'aria-label': 'Codex CLI' }, h('style', null, css),
-        h('header', { className: 'cc-row' }, h('strong', null, 'Codex'), h('small', { style: { marginRight: 'auto' } },
-          s?.status !== 'completed' && status(t, s?.status || 'connecting')),
-        s && !request && ['activity', 'review', ...(!s.threadId ? ['checkout', 'history'] : []), 'settings'].map(key =>
-          button(t(key), () => choose(key), { key, 'aria-pressed': tab === key, disabled: busy || (key === 'history' && locked) }))),
-        (busy || running || s?.busy || !s && !offline) && h('progress', { 'aria-label': t('running') }),
-        issue && h('div', { role: 'alert', className: 'cc-note' }, issue),
-        notice && h('div', { role: 'status', className: 'cc-note' }, notice, ' ', button(t('close'), () => notify(''))),
-        s && (request || pending || tab && tab !== 'activity' ? h('div', { className: 'cc-body', key: request?.id || pending?.action || tab }, content())
-          : (tab === 'activity' || running) && h(Activity, { s, t, locked, inspect, confirm, live: !tab })),
-        running && !request && form((data, node) => run('steer', { text: data.get('text') }, () => node.reset()),
-          h('div', { className: 'cc-row', style: { padding: '5px 10px' } }, field('text', t('steerHint'), { readOnly: busy }), submit(t('steer'), busy))))
+      const formatReset = new Intl.DateTimeFormat(undefined, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+      return h('div', null, h('style', null, quotaCss),
+        button(short ? [period, percent(short)].filter(Boolean).join(' ') : `${t('limit')} ${status === 'loading' ? '…' : '—'}`, toggle, {
+          className: 'cc-quota-button', 'aria-label': short ? `${t('quota')}, ${label(minutes)} ${percent(short)}` : t('quota'), 'aria-controls': popupId,
+          'aria-expanded': false,
+        }),
+        h('div', {
+          className: 'cc-quota-popup', id: popupId, popover: 'auto', ref: popup,
+          onToggle(event) {
+            event.currentTarget.previousElementSibling.setAttribute('aria-expanded', String(event.newState === 'open'))
+          },
+        }, status !== 'ready' && h('div', { className: 'cc-quota-row cc-quota-reset', role: 'status' }, t(status)), windows.map((window, i) => {
+          const reset = new Date(window.resetsAt * 1000)
+          return h('div', { className: 'cc-quota-row', key: i },
+            h('strong', null, label(window.windowDurationMins)),
+            h('span', null, t('remaining'), ' ', h('strong', null, percent(window))),
+            Number.isFinite(window.resetsAt) && !Number.isNaN(reset.getTime()) &&
+              h('span', { className: 'cc-quota-reset' }, t('resets'), ' ', formatReset.format(reset)))
+        })))
     }
 
     return {
@@ -341,13 +217,27 @@
           id: `${id}#codexBackend/rpc`, service: 'codexBackend', namespace: 'codexBackend', method: 'rpc', invocation: { kind: 'direct' },
           parameters: ['sessionId', 'action', 'args'].map(name => ({ name, wire: name, source: 'json', codec })), result: codec,
         }] })
+        ctx.effect(() => {
+          // The OAuth subscription provider has a separate composer badge. Hide only its popover footer.
+          const style = document.createElement('style')
+          style.textContent = 'section.codexQuotaPopover > button.codexQuotaSettingsLink{display:none}'
+          document.head.append(style)
+          return () => style.remove()
+        })
         for (const [i, lang] of ['zh', 'en'].entries()) {
           ctx.effect(() => ctx.locale.register('codexCli', lang, Object.fromEntries(Object.entries(copy).map(([k, v]) => [k, v[i]]))))
         }
         const dock = ctx.inject(['remote.codexBackend'], scope => {
-          scope.slots.inject(slot, () => scope.slots.register({ name: slot, id: 'codex-cli', order: 15, locale: 'codexCli' }, function Dock({ sessionId, useSessions, inputActions, t }) {
+          scope.slots.inject(slot, () => scope.slots.register({ name: slot, id: 'codex-cli', order: 15, locale: 'codexCli' }, function Dock({ sessionId, useSessions, t }) {
             const enabled = useSessions(sessions => isCodex(sessions, sessionId))
-            return enabled ? h(Panel, { key: sessionId, sessionId, remote: scope.remote, inputActions, t }) : null
+            return enabled ? h(Panel, { key: sessionId, sessionId, remote: scope.remote, t }) : null
+          }))
+          scope.slots.inject(quotaSlot, () => scope.slots.register({
+            name: quotaSlot, id: 'codex-cli-quota', order: 100, locale: 'codexCli',
+            inject: sessionId => ({ sessionId }),
+          }, function QuotaControl({ sessionId, useSessions, t }) {
+            const enabled = useSessions(sessions => isCodex(sessions, sessionId))
+            return enabled ? h(Quota, { key: sessionId, sessionId, remote: scope.remote, t }) : null
           }))
         })
         return async () => {
