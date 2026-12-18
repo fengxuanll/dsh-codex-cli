@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Two-column model picker",
+    "description": "Browse providers on the left and their models on the right. Search across providers, or change the current model’s reasoning effort. Disable this plugin to restore the original picker."
+  }
+}
