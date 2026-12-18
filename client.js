@@ -215,7 +215,10 @@
           !live && h('div', { className: 'cc-row' }, h('strong', null, `${t('turn')} ${s.turns.length - numTurns + 1}`),
             h('small', null, status(t, turn.status)), turn.hasDiff && button(t('diff'), () => inspect(turn.id), { disabled: locked }),
             button(t('rollback'), () => confirm('rollback', { numTurns, beforeTurnId: turn.id, expectedLastId: s.turns.at(-1).id }, `${t('rollbackHint')} (${numTurns})`), { disabled: locked })),
-          turn.items.filter(item => !live || item.type !== 'userMessage').map(item => h(Item, { key: item.id, item, t })),
+          turn.items.filter(item => !live || item.type !== 'userMessage').map(item =>
+            turn.status === 'completed' && item.type === 'agentMessage'
+              ? h('details', { key: item.id }, h('summary', null, 'Codex'), h('div', { className: 'cc-text' }, item.text))
+              : h(Item, { key: item.id, item, t })),
           turn.plan?.map((p, j) => h('div', { key: j }, h('small', null, status(t, p.status)), ' ', p.step)))
       }), !follow && live && button(t('follow'), () => setFollow(true), { style: { position: 'sticky', bottom: 0 } }))
     }
@@ -317,7 +320,7 @@
       const issue = offline || error || s?.error
       return h('section', { className: 'cc-dock', 'aria-label': 'Codex CLI' }, h('style', null, css),
         h('header', { className: 'cc-row' }, h('strong', null, 'Codex'), h('small', { style: { marginRight: 'auto' } },
-          status(t, s?.status || 'connecting')),
+          s?.status !== 'completed' && status(t, s?.status || 'connecting')),
         s && !request && ['activity', 'review', ...(!s.threadId ? ['checkout', 'history'] : []), 'settings'].map(key =>
           button(t(key), () => choose(key), { key, 'aria-pressed': tab === key, disabled: busy || (key === 'history' && locked) }))),
         (busy || running || s?.busy || !s && !offline) && h('progress', { 'aria-label': t('running') }),
@@ -334,17 +337,23 @@
       async apply(ctx) {
         if (ctx.remote.$host.isLoopback !== true) return
         const codec = { mode: 'strict', typeSymbol: 'JsonValue', create: () => ({ parse: value => value }) }
-        await ctx.remote.$mount({ package: id, descriptors: [{
+        const unmount = await ctx.remote.$mount({ package: id, descriptors: [{
           id: `${id}#codexBackend/rpc`, service: 'codexBackend', namespace: 'codexBackend', method: 'rpc', invocation: { kind: 'direct' },
           parameters: ['sessionId', 'action', 'args'].map(name => ({ name, wire: name, source: 'json', codec })), result: codec,
         }] })
         for (const [i, lang] of ['zh', 'en'].entries()) {
           ctx.effect(() => ctx.locale.register('codexCli', lang, Object.fromEntries(Object.entries(copy).map(([k, v]) => [k, v[i]]))))
         }
-        ctx.slots.inject(slot, () => ctx.slots.register({ name: slot, id: 'codex-cli', order: 15, locale: 'codexCli' }, function Dock({ sessionId, useSessions, inputActions, t }) {
-          const enabled = useSessions(sessions => isCodex(sessions, sessionId))
-          return enabled ? h(Panel, { key: sessionId, sessionId, remote: ctx.remote, inputActions, t }) : null
-        }))
+        const dock = ctx.inject(['remote.codexBackend'], scope => {
+          scope.slots.inject(slot, () => scope.slots.register({ name: slot, id: 'codex-cli', order: 15, locale: 'codexCli' }, function Dock({ sessionId, useSessions, inputActions, t }) {
+            const enabled = useSessions(sessions => isCodex(sessions, sessionId))
+            return enabled ? h(Panel, { key: sessionId, sessionId, remote: scope.remote, inputActions, t }) : null
+          }))
+        })
+        return async () => {
+          await dock.dispose()
+          await unmount()
+        }
       },
     }
   } })
