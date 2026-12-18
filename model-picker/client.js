@@ -69,7 +69,8 @@
       .dsh-smp-caption{display:var(--dsh-composer-model-text-display,block);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
       .dsh-smp-icon{display:var(--dsh-composer-model-icon-display,none);flex:none}
       .dsh-smp-muted{color:var(--dsw-alias-label-secondary)}
-      .dsh-smp{position:fixed;z-index:1000;box-sizing:border-box;display:flex;flex-direction:column;overflow:auto;overscroll-behavior:contain;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-1);background:light-dark(#fff,#000);color:var(--dsw-alias-label-primary);font-size:13px;line-height:1.4;box-shadow:0 10px 28px color-mix(in srgb,var(--dsw-alias-label-primary) 15%,transparent)}
+      .dsh-smp{position:fixed;z-index:1000;box-sizing:border-box;display:flex;flex-direction:column;overflow:auto;overscroll-behavior:contain;border-radius:12px;color:var(--dsw-alias-label-primary);font-size:13px;line-height:1.4}
+      .dsh-smp[data-menu-material]{background:var(--dsw-menu-surface-fill,var(--dsw-specific-menu,var(--dsw-alias-bg-layer-1)));backdrop-filter:var(--dsw-menu-backdrop-filter,none);--dsw-elevation-stroke-color:var(--dsw-alias-border-l1);box-shadow:var(--dsw-elevation-prominent,0 0 0 1px var(--dsw-alias-border-l1))}
       .dsh-smp-search{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--dsw-alias-border-l1);flex:none}
       .dsh-smp-search input{width:100%;min-width:0;border:0;border-radius:5px;padding:5px 4px;background:transparent;color:inherit;font:inherit}
       .dsh-smp-search input::-webkit-search-cancel-button{display:none}
@@ -280,7 +281,7 @@
         h('span', { className: 'dsh-smp-caption' }, activeModel ? renderLabel(activeModel) : modelName),
         effortName && h('span', { className: 'dsh-smp-caption dsh-smp-muted' }, effortName), icon(open ? 'm4.5 9.5 3.5-3.5 3.5 3.5' : 'm4.5 6.5 3.5 3.5 3.5-3.5')),
         !open && error && h('span', { className: 'dsh-smp-status', role: 'alert' }, error),
-        open && h(Portal, null, h('div', { className: 'dsh-smp', ref: panel, id: menuId, tabIndex: -1, role: 'dialog',
+        open && h(Portal, null, h('div', { className: 'dsh-smp', 'data-menu-material': '', ref: panel, id: menuId, tabIndex: -1, role: 'dialog',
           'aria-label': t('open'), onKeyDown: onKeys, style: coords ?? { visibility: 'hidden' } },
           modelPanel(),
           busy && h('div', { className: 'dsh-smp-status', role: 'status' }, t('saving')),
