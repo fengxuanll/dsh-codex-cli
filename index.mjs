@@ -1,7 +1,8 @@
 import { createBackend } from './backend.js'
+import { register } from './provider.js'
 
 export const name = 'codex-cli'
-export const inject = ['agents', 'agentLoop', 'agentPresets', 'typert', 'connection', 'webServer', 'workingDirectory', 'attachments', 'sessionQuery', 'sessionController']
+export const inject = ['agents', 'llm', 'typert', 'connection', 'webServer', 'workingDirectory', 'attachments', 'sessionQuery', 'sessionController']
 
 const service = 'codexBackend'
 const pkg = '@local/dsh-codex-cli'
@@ -19,10 +20,6 @@ function localOwner(ctx, peer) {
 }
 
 export async function apply(ctx, config = {}) {
-  if (ctx.agentLoop.codexRouteVersion !== 1) {
-    ctx.logger.warn('Codex CLI: missing compatible DSH routing patch; preset disabled')
-    return
-  }
   if (config.cli !== undefined && (typeof config.cli !== 'string' || !config.cli.trim() || config.cli.includes('\0'))) {
     throw Error('Invalid Codex CLI executable')
   }
@@ -33,7 +30,6 @@ export async function apply(ctx, config = {}) {
     // Cordis traces this.ctx to the caller; the Gateway supplies invocation.
     [Symbol.for('cordis.tracker')]: { property: 'ctx', associate: service },
     ctx,
-    run: backend.run,
     async rpc(sessionId, action, args) {
       if (!localOwner(ctx, this.ctx.invocation?.peer)) throw Error('Local owner UI required')
       if (typeof sessionId !== 'string' || !sessionId || typeof action !== 'string' || !action ||
@@ -42,14 +38,14 @@ export async function apply(ctx, config = {}) {
       if (!agent) {
         const observation = await ctx.sessionQuery.observeSession(sessionId)
         try {
-          if (observation.projections?.values.agentPreset !== name) throw Error('Not a Codex session')
+          if (observation.projections?.values.modelSelection?.next?.provider !== name) throw Error('Not a Codex session')
         } finally { observation[Symbol.dispose]() }
         const result = await ctx.sessionController.resolveAgent(sessionId)
         if (result.error) throw result.error
         agent = result.agent
       }
       this.ctx.invocation.peer.signal.throwIfAborted()
-      if (!agent || ctx.agentPresets.composedPreset(agent.ctx) !== name) throw Error('Not an active Codex session')
+      if (agent?.model.current()?.provider !== name) throw Error('Not an active Codex session')
       return backend.action(agent, action, args)
     },
   }
@@ -62,5 +58,5 @@ export async function apply(ctx, config = {}) {
       parameters: ['sessionId', 'action', 'args'].map(name => ({ name, wire: name, source: 'json', codec })), result: codec,
     }],
   })
-  await ctx.effect(() => ctx.agentPresets.register({ id: name, name: 'Codex CLI', plugins: [] }))
+  register(ctx, backend, config.cli, backend.dir)
 }

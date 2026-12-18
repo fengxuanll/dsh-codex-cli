@@ -4,9 +4,8 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 
-test('no unpatched preset; owner-only cold resume never wakes ordinary sessions',async t=>{
+test('stock DSH model provider; owner-only cold resume never wakes ordinary sessions',async t=>{
   const {apply}=await import('../index.mjs')
-  await apply({agentLoop:{},logger:{warn(){}}})
   const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'codex bridge '))
   const previous=process.env.LOCALAPPDATA
   process.env.LOCALAPPDATA=dir
@@ -21,12 +20,11 @@ test('no unpatched preset; owner-only cold resume never wakes ordinary sessions'
     fs.rmSync(dir,{recursive:true,force:true})
   })
   await apply({
-    agentLoop:{codexRouteVersion:1},invocation:{peer},agents:{get(){}},
+    llm:{registerAdapter(ids){assert.deepEqual(ids,['codex-cli'])}},invocation:{peer},agents:{get(){}},
     effect:async f=>disposers.push(await f()),on(){},provide:(key,value)=>{bridge=value},
-    agentPresets:{composedPreset:c=>c.preset,register:({id})=>{assert.equal(id,'codex-cli');return ()=>{}}},
     typert:{register:({invocations})=>assert.deepEqual(invocations.map(i=>i.method),['rpc'])},
-    sessionQuery:{observeSession:id=>({projections:{values:{agentPreset:id}},[Symbol.dispose]:()=>released.push(id)})},
-    sessionController:{resolveAgent:id=>{resumed.push(id);return {agent:{id,ctx:{preset:id},session:{}}}}},
+    sessionQuery:{observeSession:id=>({projections:{values:{modelSelection:{next:{provider:id}}}},[Symbol.dispose]:()=>released.push(id)})},
+    sessionController:{resolveAgent:id=>{resumed.push(id);return {agent:{id,model:{current:()=>({provider:id})},session:{}}}}},
     workingDirectory:{host(){},get:()=>dir},
   })
   const state=id=>bridge.rpc(id,'state',{})

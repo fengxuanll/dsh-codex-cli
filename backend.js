@@ -354,11 +354,14 @@ function createBackend(ctx, config = {}) {
     sessions.delete(agent.id)
     return disconnect(s)
   }
-  return { action, remove,
-    async run(agent, messages, signal) {
+  return { action, remove, dir,
+    async run(agent, messages, signal, selection) {
       const s = get(agent)
       if (s.connecting) await s.connecting
-      return exclusive(s, () => runTurn(s, messages, signal))
+      return exclusive(s, () => {
+        if (selection) Object.assign(s.data, selection)
+        return runTurn(s, messages, signal)
+      })
     },
     async dispose() {
       if (disposed) return

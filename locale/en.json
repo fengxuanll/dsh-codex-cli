@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Codex CLI",
-    "description": "Use your local Codex CLI for dedicated Codex sessions. Requires the matching DSH routing patch."
+    "description": "Select local Codex CLI models in the native model picker. No core patch required."
   }
 }

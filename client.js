@@ -3,7 +3,7 @@
 ;(() => {
   const id = '@local/dsh-codex-cli'
   const slot = 'conversation.input.dock'
-  const isCodex = (sessions, sessionId) => sessions.byId[sessionId]?.projectionValues?.agentPreset === 'codex-cli'
+  const isCodex = (sessions, sessionId) => sessions.byId[sessionId]?.projectionValues?.modelSelection?.next?.provider === 'codex-cli'
 
   function patchPath(name) {
     if (name.startsWith('"')) {
@@ -183,30 +183,16 @@
     }
 
     function Settings({ s, t, run, locked }) {
-      const [models, setModels] = useState([])
       const [limits, setLimits] = useState(null)
-      const [model, setModel] = useState(s.model || '')
-      const selected = models.find(m => m.model === model)
-      const efforts = selected?.supportedReasoningEfforts.map(x => x.reasoningEffort) ?? ['none', 'minimal', 'low', 'medium', 'high', 'xhigh']
       return h('div', { className: 'cc-stack' }, h('div', null, s.cwd),
         s.threadId && h('small', null, `${t('thread')}: ${s.threadId}`),
         s.info && h('div', null, [s.info.account, s.info.version, s.info.cli].filter(Boolean).join(' · ')),
         h('div', { className: 'cc-row' }, button(t('connect'), () => run('connect'), { disabled: locked }),
           button(t('sync'), () => run('sync'), { disabled: s.busy }),
-          button(t('quota'), () => { setLimits(null); run('limits', {}, setLimits) }, { disabled: s.busy }),
-          button(t('models'), () => run('models', {}, result => {
-            setModels(result.data)
-            setModel(model || (result.data.find(m => m.isDefault) || result.data[0])?.model || '')
-          }), { disabled: locked })),
+          button(t('quota'), () => { setLimits(null); run('limits', {}, setLimits) }, { disabled: s.busy })),
         limits && h('div', { role: 'status' }, t(limits.allowed === null ? 'unknownLimit' : limits.allowed ? 'available' : 'unavailable'),
           limits.windows.map((w, i) => h('div', { key: i }, `${w.windowDurationMins ?? '—'} ${t('minutes')} · ${t('used')} ${w.usedPercent}%`,
             w.resetsAt && ` · ${t('reset')} ${new Date(w.resetsAt * 1000).toLocaleString()}`))),
-        form(data => run('settings', { model, effort: data.get('effort') || null }),
-          h('div', { className: 'cc-row' }, t('model'), models.length ? h('select', { 'aria-label': t('model'), value: model, onChange: e => setModel(e.target.value) },
-            !selected && h('option', { value: model }, model), models.map(m => h('option', { value: m.model, key: m.id }, m.displayName || m.model)))
-            : field('model', t('model'), { value: model, onChange: e => setModel(e.target.value) }),
-          t('effort'), h('select', { key: model, name: 'effort', 'aria-label': t('effort'), defaultValue: model === s.model ? s.effort || '' : selected?.defaultReasoningEffort || '' },
-            h('option', { value: '' }, t('default')), efforts.map(x => h('option', { key: x }, x))), submit(t('save'), locked))),
         s.threadId && h('small', null, t('bound')),
         s.usage && h('details', null, h('summary', null, t('usage')), h('pre', null, pretty(s.usage))))
     }
@@ -331,7 +317,7 @@
       const issue = offline || error || s?.error
       return h('section', { className: 'cc-dock', 'aria-label': 'Codex CLI' }, h('style', null, css),
         h('header', { className: 'cc-row' }, h('strong', null, 'Codex'), h('small', { style: { marginRight: 'auto' } },
-          [status(t, s?.status || 'connecting'), s?.model, s?.effort].filter(Boolean).join(' · ')),
+          status(t, s?.status || 'connecting')),
         s && !request && ['activity', 'review', ...(!s.threadId ? ['checkout', 'history'] : []), 'settings'].map(key =>
           button(t(key), () => choose(key), { key, 'aria-pressed': tab === key, disabled: busy || (key === 'history' && locked) }))),
         (busy || running || s?.busy || !s && !offline) && h('progress', { 'aria-label': t('running') }),

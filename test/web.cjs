@@ -1,6 +1,6 @@
 'use strict'
 
-// Run against a patched, standalone DSH build with the package installed.
+// Run against stock DSH with the package installed and Codex signed in.
 const assert = require('node:assert/strict')
 const { spawn } = require('node:child_process')
 const { mkdtempSync, readFileSync, mkdirSync, copyFileSync, writeFileSync } = require('node:fs')
@@ -37,6 +37,7 @@ async function check(phase) {
       const url = output.match(/http:\/\/127\.0\.0\.1:\d+\/\?token=\S+(?=\s)/)?.[0]
       if (!url) continue
       if (enabled) assert(output.includes(`PROBE ${phase}`), `Session not ${phase}`)
+      if (enabled) console.log('Native catalog:', output.match(/PROBE models (\d+)/)?.[1], 'switched:', output.includes('PROBE switched'))
       assert(!/did not activate|missing compatible/.test(output), 'DSH startup warning')
       const login = await fetch(url, { redirect: 'manual' })
       assert.equal(login.status, 303)

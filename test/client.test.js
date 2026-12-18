@@ -6,8 +6,8 @@ const { isCodex, rpc, diffRows, insertComment } = require('../client')
 
 test('only a codex-cli session mounts the panel', () => {
   const sessions = { byId: {
-    a: { projectionValues: { agentPreset: 'codex-cli' } },
-    b: { projectionValues: { agentPreset: 'codex' } },
+    a: { projectionValues: { modelSelection: { next: { provider: 'codex-cli' } } } },
+    b: { projectionValues: { modelSelection: { next: { provider: 'other' } } } },
   } }
   assert.equal(isCodex(sessions, 'a'), true)
   assert.equal(isCodex(sessions, 'b'), false)
