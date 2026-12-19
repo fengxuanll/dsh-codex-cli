@@ -1,4 +1,0 @@
-- insert:
-    - id: split-model-picker
-      name: '@local/dsh-split-model-picker'
-      config: {}
